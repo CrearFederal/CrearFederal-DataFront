@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { MapContainer } from "react-leaflet";
+import { GeoJSON, MapContainer } from "react-leaflet";
 import BaseMapLayers from "../components/BaseMapLayers";
 import "leaflet/dist/leaflet.css";
 import "leaflet.markercluster/dist/MarkerCluster.css";
@@ -18,6 +18,7 @@ import MarkerClusterGroup from "../components/ClusterGroup";
 import PolideportivoClusterGroup from "../components/PolideportivoClusterGroup";
 import ClubDetailPanel from "../components/ClubDetailPanel";
 import PolideportivoDetailPanel from "../components/PolideportivoDetailPanel";
+import { argentinaProvinces } from "../data/argentinaGeoJson";
 
 interface ActiveSearch {
     tipos: number[];
@@ -309,6 +310,19 @@ function Infraestructura() {
             [polideportivosConCoordenadas]
     );
 
+    // Provincias que tienen al menos un punto visible en el mapa (clubes y/o polideportivos).
+    const provinciasConPuntos = useMemo(() => {
+            const ids = new Set<number>();
+            if (activeSearch?.clubes) clubesConCoordenadas.forEach((c) => ids.add(c.id_provincia));
+            if (activeSearch?.polideportivos) polideportivosConCoordenadas.forEach((p) => ids.add(p.id_provincia));
+            const features = argentinaProvinces.features.filter((f) => ids.has(f.properties.id_provincia));
+            return {
+                    // react-leaflet's GeoJSON doesn't react to `data` changes, so the key forces a remount.
+                    key: features.map((f) => f.properties.id_provincia).sort((a, b) => a - b).join(","),
+                    data: { type: "FeatureCollection" as const, features },
+            };
+    }, [activeSearch?.clubes, activeSearch?.polideportivos, clubesConCoordenadas, polideportivosConCoordenadas]);
+
     const handleClubMarkerClick = useCallback((clubId: number) => {
             setSelectedClubId(clubId);
     }, []);
@@ -440,6 +454,20 @@ function Infraestructura() {
                                                             style={{ height: "100%" }}
                                                     >
                                                             <BaseMapLayers />
+                                                            {provinciasConPuntos.data.features.length > 0 && (
+                                                                    <GeoJSON
+                                                                            key={provinciasConPuntos.key}
+                                                                            data={provinciasConPuntos.data}
+                                                                            interactive={false}
+                                                                            style={{
+                                                                                    fillColor: "hsl(215, 70%, 50%)",
+                                                                                    fillOpacity: 0.12,
+                                                                                    color: "hsl(215, 70%, 50%)",
+                                                                                    weight: 1.5,
+                                                                                    opacity: 0.7,
+                                                                            }}
+                                                                    />
+                                                            )}
                                                             {activeSearch.clubes && (
                                                                     <MarkerClusterGroup markers={clubMapMarkers} onMarkerClick={handleClubMarkerClick} />
                                                             )}
