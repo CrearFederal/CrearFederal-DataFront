@@ -21,7 +21,14 @@ export interface SearchableSelectProps {
 	emptyMessage?: string;
 	id?: string;
 	openDirection?: "down" | "up";
+	/** Small trigger with a visually hidden label, wider panel and a z-index above fullscreen overlays (e.g. map headers). */
+	compact?: boolean;
+	/** Render at most this many matches; the user narrows down by typing. */
+	maxVisibleOptions?: number;
 }
+
+// Case- and accent-insensitive matching ("atletico" finds "Atlético").
+const normalizeText = (text: string) => text.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 function SearchableSelect({
 	options,
@@ -36,6 +43,8 @@ function SearchableSelect({
 	emptyMessage = "No se encontraron resultados.",
 	id,
 	openDirection = "down",
+	compact = false,
+	maxVisibleOptions,
 }: SearchableSelectProps) {
 	const generatedId = useId();
 	const baseId = id ?? generatedId;
@@ -63,17 +72,24 @@ function SearchableSelect({
 	const PANEL_GAP = 6;
 	const ESTIMATED_PANEL_HEIGHT = 320;
 	const VIEWPORT_MARGIN = 8;
+	const COMPACT_PANEL_MIN_WIDTH = 300;
 
 	const selectedOption = useMemo(
 		() => options.find((option) => option.value === value) ?? null,
 		[options, value]
 	);
 
-	const filteredOptions = useMemo(() => {
-		const normalizedQuery = query.trim().toLowerCase();
+	const matchingOptions = useMemo(() => {
+		const normalizedQuery = normalizeText(query.trim());
 		if (!normalizedQuery) return options;
-		return options.filter((option) => option.label.toLowerCase().includes(normalizedQuery));
+		return options.filter((option) => normalizeText(option.label).includes(normalizedQuery));
 	}, [options, query]);
+
+	const filteredOptions = useMemo(
+		() => (maxVisibleOptions ? matchingOptions.slice(0, maxVisibleOptions) : matchingOptions),
+		[matchingOptions, maxVisibleOptions]
+	);
+	const hiddenMatches = matchingOptions.length - filteredOptions.length;
 
 	const updatePanelPosition = useCallback(() => {
 		const trigger = triggerRef.current;
@@ -101,14 +117,17 @@ function SearchableSelect({
 				? viewportHeight - (rect.top - PANEL_GAP)
 				: rect.bottom + PANEL_GAP;
 
+		const width = compact ? Math.max(rect.width, COMPACT_PANEL_MIN_WIDTH) : rect.width;
+		const left = Math.max(VIEWPORT_MARGIN, Math.min(rect.left, window.innerWidth - width - VIEWPORT_MARGIN));
+
 		setPanelStyle({
-			left: rect.left,
-			width: rect.width,
+			left,
+			width,
 			maxHeight,
 			placement,
 			offset,
 		});
-	}, [openDirection, ESTIMATED_PANEL_HEIGHT, PANEL_GAP, VIEWPORT_MARGIN]);
+	}, [openDirection, compact, ESTIMATED_PANEL_HEIGHT, PANEL_GAP, VIEWPORT_MARGIN, COMPACT_PANEL_MIN_WIDTH]);
 
 	const closeAndReset = useCallback(() => {
 		setIsOpen(false);
@@ -225,7 +244,7 @@ function SearchableSelect({
 
 	return (
 		<div className="flex flex-col gap-1.5" ref={containerRef}>
-			<label htmlFor={inputId} className="text-sm font-medium text-foreground">
+			<label htmlFor={inputId} className={compact ? "sr-only" : "text-sm font-medium text-foreground"}>
 				{label}
 				{required && <span className="ml-0.5 text-destructive">*</span>}
 			</label>
@@ -239,7 +258,9 @@ function SearchableSelect({
 					aria-haspopup="listbox"
 					aria-expanded={isOpen}
 					aria-controls={listboxId}
-					className={`flex w-full items-center justify-between gap-2 rounded-lg border bg-background px-3 py-2.5 text-left text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
+					className={`flex w-full items-center justify-between gap-2 border bg-background text-left transition-colors ${
+						compact ? "rounded-md px-2 py-1.5 text-xs" : "rounded-lg px-3 py-2.5 text-sm"
+					} focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 ${
 						disabled
 							? "cursor-not-allowed border-border bg-muted/30 text-muted-foreground"
 							: "border-input text-foreground hover:border-primary/50"
@@ -277,7 +298,7 @@ function SearchableSelect({
 					createPortal(
 						<div
 							ref={panelRef}
-							className="fixed z-[60] flex flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-xl"
+							className={`fixed ${compact ? "z-[99999]" : "z-[60]"} flex flex-col overflow-hidden rounded-lg border border-border bg-popover shadow-xl`}
 							style={{
 								top: panelStyle?.placement === "bottom" ? panelStyle.offset : "auto",
 								bottom: panelStyle?.placement === "top" ? panelStyle.offset : "auto",
@@ -337,12 +358,22 @@ function SearchableSelect({
 												isHighlighted ? "bg-primary/10 text-primary" : "text-foreground hover:bg-muted/50"
 											}`}
 										>
-											<span className="truncate">{option.label}</span>
+											<span className="flex min-w-0 flex-col">
+												<span className="truncate">{option.label}</span>
+												{option.description && (
+													<span className="truncate text-xs text-muted-foreground">{option.description}</span>
+												)}
+											</span>
 											{isSelected && <Check className="h-4 w-4 shrink-0 text-primary" />}
 										</li>
 									);
 								})}
 							</ul>
+							{hiddenMatches > 0 && (
+								<p className="border-t border-border px-3 py-1.5 text-xs text-muted-foreground">
+									{hiddenMatches} resultados más. Seguí escribiendo para acotar.
+								</p>
+							)}
 						</div>,
 						document.body
 					)}

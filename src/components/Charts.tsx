@@ -6,6 +6,20 @@ import type { MunicipiosTop10ContextoResponse } from "../types/Municipios";
 import type { ProvinciasTop10ContextoResponse } from "../types/Provincias";
 import type { TopClubRankingItem } from "../types/Clubes";
 import { escapeHtml } from "../lib/utils";
+import type {
+  DefaultLabelFormatterCallbackParams as LabelParams,
+  TooltipComponentFormatterCallbackParams as TooltipParams,
+  ECElementEvent,
+} from 'echarts';
+
+// Axis-trigger tooltips receive an array of items; item-trigger tooltips a single item.
+const toList = (params: TooltipParams) => (Array.isArray(params) ? params : [params]);
+const firstParam = (params: TooltipParams): LabelParams | undefined => toList(params)[0];
+// Bar labels: show the count only when it's positive.
+const formatPositiveCount = (value: unknown) => {
+  const n = Number(value);
+  return n > 0 ? n.toLocaleString("es-AR") : "";
+};
 
 const C_BLUE_MAIN = "hsl(215, 85%, 52%)";
 const C_FEMALE = "hsl(330, 65%, 58%)";
@@ -49,178 +63,233 @@ interface AthletesPerSportChartProps {
 
 export function AthletesPerSportChart({ data, autoRotate = true, height = 480 }: AthletesPerSportChartProps) {
   const chartRef = useRef<HTMLDivElement>(null);
-  const chartInstanceRef = useRef<any>(null);
+  const chartInstanceRef = useRef<echarts.ECharts | null>(null);
   const [isPaused, setIsPaused] = useState(!autoRotate);
+  // Incrementing this forces a full rebuild of the WebGL chart (same effect as pause/play).
+  const [rebuildKey, setRebuildKey] = useState(0);
+
+  // When the tab comes back to the foreground the browser may have dropped the WebGL
+  // context or stopped the render loop, leaving the 3D canvas clipped/stale. Rebuild it.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") setRebuildKey((k) => k + 1);
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
 
   useEffect(() => {
     if (!chartRef.current || data.length === 0) return;
+
+    const chartDom = chartRef.current;
+    let disposed = false;
+    let cleanup = () => {};
 
     const topSports = [...data]
       .sort((a, b) => (b.male + b.female) - (a.male + a.female))
       .slice(0, 5);
 
-    const chart = echarts.init(chartRef.current, "light");
-    chartInstanceRef.current = chart;
-    const sports = topSports.map((d) => d.sport);
-    const genders = ["Masculino", "Femenino"];
-    const bar3dData: [number, number, number][] = [];
+    const initChart = () => {
+      if (disposed || !chartDom.isConnected) return false;
+      // echarts-gl sizes its WebGL canvas at init; initialising with a 0-width container
+      // produces a tiny, clipped canvas that never recovers on its own.
+      if (chartDom.clientWidth === 0 || chartDom.clientHeight === 0) return false;
 
-    topSports.forEach((item, sportIndex) => {
-      bar3dData.push([sportIndex, 0, item.male]);
-      bar3dData.push([sportIndex, 1, item.female]);
-    });
+      const chart = echarts.init(chartDom, "light");
+      chartInstanceRef.current = chart;
+      const sports = topSports.map((d) => d.sport);
+      const genders = ["Masculino", "Femenino"];
+      const bar3dData: [number, number, number][] = [];
 
-    chart.setOption({
-      backgroundColor: "transparent",
-      tooltip: {
-        confine: true,
-        backgroundColor: "rgba(255, 255, 255, 0.98)",
-        borderColor: "rgba(148, 163, 184, 0.35)",
-        borderWidth: 1,
-        textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any) => {
-          if (params.componentSubType !== "bar3D") return "";
-          const sportIdx = params.value[0];
-          const genderIdx = params.value[1];
-          const count = params.value[2];
-          const sport = sports[sportIdx] || "Deporte";
-          const valueColor = genderIdx === 0 ? C_MALE : C_FEMALE;
-          return `<span style="color:${valueColor};font-weight:700;">${escapeHtml(sport)}</span><br/><span style="color:#0f172a;font-weight:400;">Deportistas: </span><span style="color:${valueColor};font-weight:700;">${count.toLocaleString('es-AR')}</span>`;
+      topSports.forEach((item, sportIndex) => {
+        bar3dData.push([sportIndex, 0, item.male]);
+        bar3dData.push([sportIndex, 1, item.female]);
+      });
+
+      chart.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          confine: true,
+          backgroundColor: "rgba(255, 255, 255, 0.98)",
+          borderColor: "rgba(148, 163, 184, 0.35)",
+          borderWidth: 1,
+          textStyle: { fontSize: 12, color: "#0f172a" },
+          formatter: (raw: TooltipParams) => {
+            const params = firstParam(raw);
+            if (params?.componentSubType !== "bar3D") return "";
+            const [sportIdx, genderIdx, count] = params.value as [number, number, number];
+            const sport = sports[sportIdx] || "Deporte";
+            const valueColor = genderIdx === 0 ? C_MALE : C_FEMALE;
+            return `<span style="color:${valueColor};font-weight:700;">${escapeHtml(sport)}</span><br/><span style="color:#0f172a;font-weight:400;">Deportistas: </span><span style="color:${valueColor};font-weight:700;">${count.toLocaleString('es-AR')}</span>`;
+          },
         },
-      },
-      grid3D: {
-        top: "-10%",
-        bottom: "14%",
-        left: "5%",
-        right: "5%",
-        boxWidth: 200,
-        boxDepth: 90,
-        boxHeight: 98,
-        axisLine: { lineStyle: { color: "rgba(100, 116, 139, 0.45)" } },
-        axisPointer: { show: false },
-        splitLine: { lineStyle: { color: "rgba(100, 116, 139, 0.18)" } },
-        viewControl: {
-          autoRotate: !isPaused,
-          autoRotateSpeed: 8,
-          autoRotateAfterStill: 0,
-          projection: "perspective",
-          alpha: 18,
-          beta: 26,
-          distance: 275,
-          panSensitivity: 0,
-          zoomSensitivity: 0,
-          rotateSensitivity: 0,
+        grid3D: {
+          top: "-10%",
+          bottom: "14%",
+          left: "5%",
+          right: "5%",
+          boxWidth: 200,
+          boxDepth: 90,
+          boxHeight: 98,
+          axisLine: { lineStyle: { color: "rgba(100, 116, 139, 0.45)" } },
+          axisPointer: { show: false },
+          splitLine: { lineStyle: { color: "rgba(100, 116, 139, 0.18)" } },
+          viewControl: {
+            autoRotate: !isPaused,
+            autoRotateSpeed: 8,
+            autoRotateAfterStill: 0,
+            projection: "perspective",
+            alpha: 18,
+            beta: 26,
+            distance: 275,
+            panSensitivity: 0,
+            zoomSensitivity: 0,
+            rotateSensitivity: 0,
+          },
+          light: {
+            main: { intensity: 1.1, shadow: false },
+            ambient: { intensity: 0.4 },
+          },
         },
-        light: {
-          main: { intensity: 1.1, shadow: false },
-          ambient: { intensity: 0.4 },
+        xAxis3D: {
+          type: "category",
+          data: sports,
+          axisLabel: { interval: 0, fontSize: 11, color: C_AXIS, rotate: 25, margin: 16 },
         },
-      },
-      xAxis3D: {
-        type: "category",
-        data: sports,
-        axisLabel: { interval: 0, fontSize: 11, color: C_AXIS, rotate: 25, margin: 16 },
-      },
-      yAxis3D: {
-        type: "category",
-        data: genders,
-        axisLabel: { color: C_AXIS, fontSize: 11, margin: 10 },
-      },
-      zAxis3D: {
-        type: "value",
-        axisLabel: { show: false },
-        axisTick: { show: false },
-        splitLine: { show: false },
-        minInterval: 1,
-      },
-      series: [
-        {
-          type: "bar3D",
-          data: bar3dData,
-          shading: "color",
-          barSize: 18,
-          bevelSize: 0.25,
-          minHeight: 2,
-          label: {
-            show: true,
-            distance: 2,
-            formatter: (params: { value: [number, number, number] }) => {
-              const genderIdx = params.value[1];
-              const count = params.value[2].toLocaleString("es-AR");
-              return genderIdx === 0 ? `{maleTag|${count}}` : `{femaleTag|${count}}`;
-            },
-            rich: {
-              maleTag: {
-                color: "#eff6ff",
-                backgroundColor: "rgba(37, 99, 235, 0.82)",
-                borderColor: "rgba(147, 197, 253, 0.5)",
-                borderWidth: 1,
-                borderRadius: 8,
-                padding: [3, 6],
-                fontSize: 10,
-                fontWeight: 600,
-                textBorderColor: "rgba(15, 23, 42, 0.25)",
-                textBorderWidth: 1,
+        yAxis3D: {
+          type: "category",
+          data: genders,
+          axisLabel: { color: C_AXIS, fontSize: 11, margin: 10 },
+        },
+        zAxis3D: {
+          type: "value",
+          axisLabel: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          minInterval: 1,
+        },
+        series: [
+          {
+            type: "bar3D",
+            data: bar3dData,
+            shading: "color",
+            barSize: 18,
+            bevelSize: 0.25,
+            minHeight: 2,
+            label: {
+              show: true,
+              distance: 2,
+              formatter: (params: { value: [number, number, number] }) => {
+                const genderIdx = params.value[1];
+                const count = params.value[2].toLocaleString("es-AR");
+                return genderIdx === 0 ? `{maleTag|${count}}` : `{femaleTag|${count}}`;
               },
-              femaleTag: {
-                color: "#fff1f2",
-                backgroundColor: "rgba(219, 39, 119, 0.82)",
-                borderColor: "rgba(251, 182, 206, 0.55)",
-                borderWidth: 1,
-                borderRadius: 8,
-                padding: [3, 6],
-                fontSize: 10,
-                fontWeight: 600,
-                textBorderColor: "rgba(15, 23, 42, 0.25)",
-                textBorderWidth: 1,
+              rich: {
+                maleTag: {
+                  color: "#eff6ff",
+                  backgroundColor: "rgba(37, 99, 235, 0.82)",
+                  borderColor: "rgba(147, 197, 253, 0.5)",
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  padding: [3, 6],
+                  fontSize: 10,
+                  fontWeight: 600,
+                  textBorderColor: "rgba(15, 23, 42, 0.25)",
+                  textBorderWidth: 1,
+                },
+                femaleTag: {
+                  color: "#fff1f2",
+                  backgroundColor: "rgba(219, 39, 119, 0.82)",
+                  borderColor: "rgba(251, 182, 206, 0.55)",
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  padding: [3, 6],
+                  fontSize: 10,
+                  fontWeight: 600,
+                  textBorderColor: "rgba(15, 23, 42, 0.25)",
+                  textBorderWidth: 1,
+                },
               },
             },
+            itemStyle: {
+              color: (params: { value: [number, number, number] }) => (params.value[1] === 0 ? C_MALE : C_FEMALE),
+              opacity: 0.95,
+              borderWidth: 0.6,
+              borderColor: "rgba(15, 23, 42, 0.45)",
+            },
+            emphasis: {
+              label: { show: false },
+              itemStyle: { opacity: 1 },
+            },
           },
-          itemStyle: {
-            color: (params: { value: [number, number, number] }) => (params.value[1] === 0 ? C_MALE : C_FEMALE),
-            opacity: 0.95,
-            borderWidth: 0.6,
-            borderColor: "rgba(15, 23, 42, 0.45)",
-          },
-          emphasis: {
-            label: { show: false },
-            itemStyle: { opacity: 1 },
-          },
-        },
-      ],
-    }, true);
+        ],
+      }, true);
 
-    const blockChartInteraction = (event: Event) => {
-      event.preventDefault();
-      event.stopPropagation();
+      const blockChartInteraction = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+
+      chartDom.addEventListener("mousedown", blockChartInteraction, true);
+      chartDom.addEventListener("mouseup", blockChartInteraction, true);
+      chartDom.addEventListener("click", blockChartInteraction, true);
+      chartDom.addEventListener("dblclick", blockChartInteraction, true);
+      chartDom.addEventListener("contextmenu", blockChartInteraction, true);
+      chartDom.addEventListener("wheel", blockChartInteraction, true);
+      chartDom.addEventListener("touchstart", blockChartInteraction, true);
+      chartDom.addEventListener("touchmove", blockChartInteraction, true);
+
+      // Observe the container itself (not just the window): grid/layout changes, zoom
+      // and sidebar toggles change its width without a window resize event.
+      let resizeFrame = 0;
+      const handleResize = () => {
+        window.cancelAnimationFrame(resizeFrame);
+        resizeFrame = window.requestAnimationFrame(() => {
+          if (chartDom.clientWidth > 0 && chartDom.clientHeight > 0) chart.resize();
+        });
+      };
+      const resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(chartDom);
+      window.addEventListener("resize", handleResize);
+
+      // webglcontextlost doesn't bubble, but capture-phase listeners on an ancestor still see it.
+      const handleContextLost = () => setRebuildKey((k) => k + 1);
+      chartDom.addEventListener("webglcontextlost", handleContextLost, true);
+
+      cleanup = () => {
+        chartDom.removeEventListener("mousedown", blockChartInteraction, true);
+        chartDom.removeEventListener("mouseup", blockChartInteraction, true);
+        chartDom.removeEventListener("click", blockChartInteraction, true);
+        chartDom.removeEventListener("dblclick", blockChartInteraction, true);
+        chartDom.removeEventListener("contextmenu", blockChartInteraction, true);
+        chartDom.removeEventListener("wheel", blockChartInteraction, true);
+        chartDom.removeEventListener("touchstart", blockChartInteraction, true);
+        chartDom.removeEventListener("touchmove", blockChartInteraction, true);
+        chartDom.removeEventListener("webglcontextlost", handleContextLost, true);
+        window.cancelAnimationFrame(resizeFrame);
+        resizeObserver.disconnect();
+        window.removeEventListener("resize", handleResize);
+        chart.dispose();
+        chartInstanceRef.current = null;
+      };
+
+      return true;
     };
 
-    const chartDom = chartRef.current;
-    chartDom.addEventListener("mousedown", blockChartInteraction, true);
-    chartDom.addEventListener("mouseup", blockChartInteraction, true);
-    chartDom.addEventListener("click", blockChartInteraction, true);
-    chartDom.addEventListener("dblclick", blockChartInteraction, true);
-    chartDom.addEventListener("contextmenu", blockChartInteraction, true);
-    chartDom.addEventListener("wheel", blockChartInteraction, true);
-    chartDom.addEventListener("touchstart", blockChartInteraction, true);
-    chartDom.addEventListener("touchmove", blockChartInteraction, true);
-
-    const handleResize = () => chart.resize();
-    window.addEventListener("resize", handleResize);
+    if (!initChart()) {
+      // Container not laid out yet: wait until it has a real size.
+      const observer = new ResizeObserver(() => {
+        if (initChart()) observer.disconnect();
+      });
+      observer.observe(chartDom);
+      cleanup = () => observer.disconnect();
+    }
 
     return () => {
-      chartDom.removeEventListener("mousedown", blockChartInteraction, true);
-      chartDom.removeEventListener("mouseup", blockChartInteraction, true);
-      chartDom.removeEventListener("click", blockChartInteraction, true);
-      chartDom.removeEventListener("dblclick", blockChartInteraction, true);
-      chartDom.removeEventListener("contextmenu", blockChartInteraction, true);
-      chartDom.removeEventListener("wheel", blockChartInteraction, true);
-      chartDom.removeEventListener("touchstart", blockChartInteraction, true);
-      chartDom.removeEventListener("touchmove", blockChartInteraction, true);
-      window.removeEventListener("resize", handleResize);
-      chart.dispose();
+      disposed = true;
+      cleanup();
     };
-  }, [data, isPaused]);
+  }, [data, isPaused, rebuildKey]);
 
   return (
     <ChartCard
@@ -272,12 +341,14 @@ export function GenderDistributionChart({ data, subtitle = "Porcentajes de depor
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any) => {
-          const color = params.data.itemStyle.color;
+        formatter: (raw: TooltipParams) => {
+          const params = firstParam(raw);
+          if (!params) return "";
+          const color = (params.data as { itemStyle: { color: string } }).itemStyle.color;
           return `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px;"></span>
             <span style="font-weight:400;color:#0f172a;font-size:12px;">${escapeHtml(params.name)}</span><br/>
             <span style="color:${C_AXIS};padding-left:14px;font-size:11px;">Cantidad: </span>
-            <span style="font-weight:900;color:${color};font-size:15px;">${params.value.toLocaleString("es-AR")}</span>`;
+            <span style="font-weight:900;color:${color};font-size:15px;">${Number(params.value).toLocaleString("es-AR")}</span>`;
         },
       },
       legend: {
@@ -298,7 +369,7 @@ export function GenderDistributionChart({ data, subtitle = "Porcentajes de depor
           label: {
             show: true,
             position: "inside",
-            formatter: (params: any) => `${Math.round(params.percent ?? 0)}%`,
+            formatter: (params: LabelParams) => `${Math.round(params.percent ?? 0)}%`,
             color: "#ffffff",
             fontSize: 14,
             fontWeight: 800,
@@ -418,11 +489,12 @@ export function AgeDistributionChart({ ages, siblingAges, fillHeight = false, sh
           borderColor: "rgba(148, 163, 184, 0.35)",
           borderWidth: 1,
           textStyle: { fontSize: 12, color: "#0f172a" },
-          formatter: (params: any[]) => {
-            const p = params[0];
+          formatter: (raw: TooltipParams) => {
+            const p = firstParam(raw);
+            if (!p) return "";
             return `<span style="font-weight:600;color:#0f172a;">${p.name} años</span><br/>
               <span style="color:${C_AXIS};">Deportistas: </span>
-              <span style="font-weight:700;color:${tooltipColor};">${p.value.toLocaleString("es-AR")}</span>`;
+              <span style="font-weight:700;color:${tooltipColor};">${Number(p.value).toLocaleString("es-AR")}</span>`;
           },
         },
         grid: { left: 40, right: 16, top: 28, bottom: 32 },
@@ -465,7 +537,7 @@ export function AgeDistributionChart({ ages, siblingAges, fillHeight = false, sh
               fontWeight: 600,
               color: "#ffffff",
               fontFamily: "inherit",
-              formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+              formatter: (params: LabelParams) => formatPositiveCount(params.value),
             },
             emphasis: { itemStyle: { opacity: 0.85 } },
           },
@@ -594,7 +666,7 @@ export function ProvinceRankingChart({ data, onBarClick }: ProvinceRankingChartP
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     chart.setOption({
@@ -614,8 +686,8 @@ export function ProvinceRankingChart({ data, onBarClick }: ProvinceRankingChartP
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const displayName = params[0].axisValue;
+        formatter: (raw: TooltipParams) => {
+          const displayName = (firstParam(raw) as { axisValue?: string } | undefined)?.axisValue ?? "";
           const item = top10.find((d) => getDisplayName(d.nombre) === displayName);
           if (!item) return "";
 
@@ -725,7 +797,7 @@ export function ProvinceRankingChart({ data, onBarClick }: ProvinceRankingChartP
       ],
     }, true);
 
-    chart.on("click", (params: any) => {
+    chart.on("click", (params: ECElementEvent) => {
       const name = params.componentType === "yAxis" ? params.value : params.name;
       const item = top10.find((d) => getDisplayName(d.nombre) === name);
       if (item) onBarClickRef.current?.(item.id);
@@ -790,7 +862,7 @@ export function ClubRankingChart({ data, height = 360, customHeight, onClubClick
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     chart.setOption({
@@ -802,8 +874,8 @@ export function ClubRankingChart({ data, height = 360, customHeight, onClubClick
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const name = params[0].name;
+        formatter: (raw: TooltipParams) => {
+          const name = firstParam(raw)?.name;
           const item = top10.find((d) => (d.nombre_corto || d.nombre) === name);
           if (!item) return "";
           return `<span style="font-weight:700;color:${C_MALE};font-size:13px;">${escapeHtml(item.nombre_corto || item.nombre)}</span><br/>
@@ -851,8 +923,8 @@ export function ClubRankingChart({ data, height = 360, customHeight, onClubClick
       ],
     },true);
 
-    const handleChartClick = (params: any) => {
-      const clubId = params?.data?.id_club ?? top10[params?.dataIndex ?? -1]?.id_club;
+    const handleChartClick = (params: ECElementEvent) => {
+      const clubId = (params?.data as { id_club?: number } | undefined)?.id_club ?? top10[params?.dataIndex ?? -1]?.id_club;
 
       if (typeof clubId === "number" && onClubClick) {
         onClubClick(clubId);
@@ -982,8 +1054,8 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const dataIndex = params[0]?.dataIndex;
+        formatter: (raw: TooltipParams) => {
+          const dataIndex = firstParam(raw)?.dataIndex;
           const item = typeof dataIndex === "number" ? sorted[dataIndex] : undefined;
           if (!item) return "";
           const total = item.totalHombres + item.totalMujeres;
@@ -1048,7 +1120,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
             color: "#ffffff",
             fontFamily: "inherit",
             overflow: "truncate" as const,
-            formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+            formatter: (params: LabelParams) => formatPositiveCount(params.value),
           },
           emphasis: { itemStyle: { opacity: 0.85 } },
           cursor: "pointer",
@@ -1069,7 +1141,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
             color: "#ffffff",
             fontFamily: "inherit",
             overflow: "truncate" as const,
-            formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+            formatter: (params: LabelParams) => formatPositiveCount(params.value),
           },
           emphasis: { itemStyle: { opacity: 0.85 } },
           cursor: "pointer",
@@ -1079,7 +1151,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
       ],
     }, true);
 
-    chart.on("click", (params: any) => {
+    chart.on("click", (params: ECElementEvent) => {
       const item = sorted[params.dataIndex];
       if (item) onClickRef.current(item.id_deporte);
     });
@@ -1107,7 +1179,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     const chart = echarts.init(provinciasChartRef.current, "light");
@@ -1129,8 +1201,8 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const dataIndex = params[0]?.dataIndex;
+        formatter: (raw: TooltipParams) => {
+          const dataIndex = firstParam(raw)?.dataIndex;
           const item = typeof dataIndex === "number" ? sorted[dataIndex] : undefined;
           if (!item) return "";
           const total = item.totalHombres + item.totalMujeres;
@@ -1321,7 +1393,7 @@ export function MunicipioRankingChart({ data }: MunicipioRankingChartProps) {
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     chart.setOption({
@@ -1341,8 +1413,8 @@ export function MunicipioRankingChart({ data }: MunicipioRankingChartProps) {
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const dataIndex = params[0]?.dataIndex;
+        formatter: (raw: TooltipParams) => {
+          const dataIndex = firstParam(raw)?.dataIndex;
           const item = typeof dataIndex === "number" ? top10[dataIndex] : undefined;
           if (!item) return "";
 
@@ -1517,8 +1589,9 @@ export function GenderBalanceByDeportChart({ data }: GenderBalanceByDeportChartP
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          if (!params || params.length === 0) return "";
+        formatter: (raw: TooltipParams) => {
+          const params = toList(raw);
+          if (params.length === 0) return "";
           const name = params[0].name;
           const item = chartData.find((d) => d.sport === name);
           if (!item) return "";
@@ -1569,8 +1642,8 @@ export function GenderBalanceByDeportChart({ data }: GenderBalanceByDeportChartP
             fontWeight: 600,
             color: "#ffffff",
             fontFamily: "inherit",
-            formatter: (params: any) => {
-              const val = Math.abs(params.value);
+            formatter: (params: LabelParams) => {
+              const val = Math.abs(Number(params.value));
               return val > 5 ? `${val.toFixed(0)}%` : "";
             },
           },
@@ -1596,8 +1669,8 @@ export function GenderBalanceByDeportChart({ data }: GenderBalanceByDeportChartP
             fontWeight: 600,
             color: "#ffffff",
             fontFamily: "inherit",
-            formatter: (params: any) => {
-              const val = Math.abs(params.value);
+            formatter: (params: LabelParams) => {
+              const val = Math.abs(Number(params.value));
               return val > 5 ? `${val.toFixed(0)}%` : "";
             },
           },

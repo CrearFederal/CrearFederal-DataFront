@@ -20,7 +20,7 @@ interface MarkerClusterGroupProps {
 }
 
 // --------- Funciones para crear elementos visuales
-function createClusterIcon(cluster: any) {
+function createClusterIcon(cluster: L.MarkerCluster) {
   const count = cluster.getChildCount();
 
   let size = "small";
@@ -76,7 +76,7 @@ function MarkerClusterGroup({ markers, onMarkerClick }: MarkerClusterGroupProps)
   const markersRef = useRef<Map<number, L.Marker>>(new Map());
 
   useEffect(() => {
-    const cluster = (L as any).markerClusterGroup({
+    const cluster = L.markerClusterGroup({
       chunkedLoading: true,
       maxClusterRadius: 50,
       spiderfyOnMaxZoom: true,

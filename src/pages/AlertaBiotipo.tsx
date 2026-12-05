@@ -7,7 +7,8 @@ import type { UserRoleConfig } from "../data/roles";
 import SearchableSelect from "../components/SearchableSelect";
 import type { SearchableSelectOption } from "../components/SearchableSelect";
 import SearchableMultiSelect from "../components/SearchableMultiSelect";
-import RadarBiotipoChart, { BIOTIPO_AXES } from "../components/RadarBiotipoChart";
+import RadarBiotipoChart from "../components/RadarBiotipoChart";
+import { BIOTIPO_AXES } from "../data/biotipo";
 import { getDeportesPorScope, getMunicipiosClubesPorScope, getProvinciasPorScope } from "../data/statsApi";
 import { getDeportistasBiotipo } from "../data/evaluacionesApi";
 import type { DeportistasBiotipoResponse } from "../types/Evaluaciones";
@@ -34,6 +35,7 @@ const APTITUD_COLORS = [
 	"#7c3aed",
 	"#0891b2",
 	"#db2777",
+	"#db4344"
 ];
 
 const EDAD_MIN_LIMITE = 4;
