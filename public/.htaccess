@@ -1,0 +1,3 @@
+# SPA: las rutas como /infraestructura las resuelve React en el navegador.
+# Si el pedido no es un archivo real, Apache devuelve index.html.
+FallbackResource /index.html
