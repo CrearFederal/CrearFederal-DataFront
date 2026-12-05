@@ -51,176 +51,232 @@ export function AthletesPerSportChart({ data, autoRotate = true, height = 480 }:
   const chartRef = useRef<HTMLDivElement>(null);
   const chartInstanceRef = useRef<any>(null);
   const [isPaused, setIsPaused] = useState(!autoRotate);
+  // Incrementing this forces a full rebuild of the WebGL chart (same effect as pause/play).
+  const [rebuildKey, setRebuildKey] = useState(0);
+
+  // When the tab comes back to the foreground the browser may have dropped the WebGL
+  // context or stopped the render loop, leaving the 3D canvas clipped/stale. Rebuild it.
+  useEffect(() => {
+    const handleVisibility = () => {
+      if (document.visibilityState === "visible") setRebuildKey((k) => k + 1);
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, []);
 
   useEffect(() => {
     if (!chartRef.current || data.length === 0) return;
+
+    const chartDom = chartRef.current;
+    let disposed = false;
+    let cleanup = () => {};
 
     const topSports = [...data]
       .sort((a, b) => (b.male + b.female) - (a.male + a.female))
       .slice(0, 5);
 
-    const chart = echarts.init(chartRef.current, "light");
-    chartInstanceRef.current = chart;
-    const sports = topSports.map((d) => d.sport);
-    const genders = ["Masculino", "Femenino"];
-    const bar3dData: [number, number, number][] = [];
+    const initChart = () => {
+      if (disposed || !chartDom.isConnected) return false;
+      // echarts-gl sizes its WebGL canvas at init; initialising with a 0-width container
+      // produces a tiny, clipped canvas that never recovers on its own.
+      if (chartDom.clientWidth === 0 || chartDom.clientHeight === 0) return false;
 
-    topSports.forEach((item, sportIndex) => {
-      bar3dData.push([sportIndex, 0, item.male]);
-      bar3dData.push([sportIndex, 1, item.female]);
-    });
+      const chart = echarts.init(chartDom, "light");
+      chartInstanceRef.current = chart;
+      const sports = topSports.map((d) => d.sport);
+      const genders = ["Masculino", "Femenino"];
+      const bar3dData: [number, number, number][] = [];
 
-    chart.setOption({
-      backgroundColor: "transparent",
-      tooltip: {
-        confine: true,
-        backgroundColor: "rgba(255, 255, 255, 0.98)",
-        borderColor: "rgba(148, 163, 184, 0.35)",
-        borderWidth: 1,
-        textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any) => {
-          if (params.componentSubType !== "bar3D") return "";
-          const sportIdx = params.value[0];
-          const genderIdx = params.value[1];
-          const count = params.value[2];
-          const sport = sports[sportIdx] || "Deporte";
-          const valueColor = genderIdx === 0 ? C_MALE : C_FEMALE;
-          return `<span style="color:${valueColor};font-weight:700;">${escapeHtml(sport)}</span><br/><span style="color:#0f172a;font-weight:400;">Deportistas: </span><span style="color:${valueColor};font-weight:700;">${count.toLocaleString('es-AR')}</span>`;
+      topSports.forEach((item, sportIndex) => {
+        bar3dData.push([sportIndex, 0, item.male]);
+        bar3dData.push([sportIndex, 1, item.female]);
+      });
+
+      chart.setOption({
+        backgroundColor: "transparent",
+        tooltip: {
+          confine: true,
+          backgroundColor: "rgba(255, 255, 255, 0.98)",
+          borderColor: "rgba(148, 163, 184, 0.35)",
+          borderWidth: 1,
+          textStyle: { fontSize: 12, color: "#0f172a" },
+          formatter: (params: any) => {
+            if (params.componentSubType !== "bar3D") return "";
+            const sportIdx = params.value[0];
+            const genderIdx = params.value[1];
+            const count = params.value[2];
+            const sport = sports[sportIdx] || "Deporte";
+            const valueColor = genderIdx === 0 ? C_MALE : C_FEMALE;
+            return `<span style="color:${valueColor};font-weight:700;">${escapeHtml(sport)}</span><br/><span style="color:#0f172a;font-weight:400;">Deportistas: </span><span style="color:${valueColor};font-weight:700;">${count.toLocaleString('es-AR')}</span>`;
+          },
         },
-      },
-      grid3D: {
-        top: "-10%",
-        bottom: "14%",
-        left: "5%",
-        right: "5%",
-        boxWidth: 200,
-        boxDepth: 90,
-        boxHeight: 98,
-        axisLine: { lineStyle: { color: "rgba(100, 116, 139, 0.45)" } },
-        axisPointer: { show: false },
-        splitLine: { lineStyle: { color: "rgba(100, 116, 139, 0.18)" } },
-        viewControl: {
-          autoRotate: !isPaused,
-          autoRotateSpeed: 8,
-          autoRotateAfterStill: 0,
-          projection: "perspective",
-          alpha: 18,
-          beta: 26,
-          distance: 275,
-          panSensitivity: 0,
-          zoomSensitivity: 0,
-          rotateSensitivity: 0,
+        grid3D: {
+          top: "-10%",
+          bottom: "14%",
+          left: "5%",
+          right: "5%",
+          boxWidth: 200,
+          boxDepth: 90,
+          boxHeight: 98,
+          axisLine: { lineStyle: { color: "rgba(100, 116, 139, 0.45)" } },
+          axisPointer: { show: false },
+          splitLine: { lineStyle: { color: "rgba(100, 116, 139, 0.18)" } },
+          viewControl: {
+            autoRotate: !isPaused,
+            autoRotateSpeed: 8,
+            autoRotateAfterStill: 0,
+            projection: "perspective",
+            alpha: 18,
+            beta: 26,
+            distance: 275,
+            panSensitivity: 0,
+            zoomSensitivity: 0,
+            rotateSensitivity: 0,
+          },
+          light: {
+            main: { intensity: 1.1, shadow: false },
+            ambient: { intensity: 0.4 },
+          },
         },
-        light: {
-          main: { intensity: 1.1, shadow: false },
-          ambient: { intensity: 0.4 },
+        xAxis3D: {
+          type: "category",
+          data: sports,
+          axisLabel: { interval: 0, fontSize: 11, color: C_AXIS, rotate: 25, margin: 16 },
         },
-      },
-      xAxis3D: {
-        type: "category",
-        data: sports,
-        axisLabel: { interval: 0, fontSize: 11, color: C_AXIS, rotate: 25, margin: 16 },
-      },
-      yAxis3D: {
-        type: "category",
-        data: genders,
-        axisLabel: { color: C_AXIS, fontSize: 11, margin: 10 },
-      },
-      zAxis3D: {
-        type: "value",
-        axisLabel: { show: false },
-        axisTick: { show: false },
-        splitLine: { show: false },
-        minInterval: 1,
-      },
-      series: [
-        {
-          type: "bar3D",
-          data: bar3dData,
-          shading: "color",
-          barSize: 18,
-          bevelSize: 0.25,
-          minHeight: 2,
-          label: {
-            show: true,
-            distance: 2,
-            formatter: (params: { value: [number, number, number] }) => {
-              const genderIdx = params.value[1];
-              const count = params.value[2].toLocaleString("es-AR");
-              return genderIdx === 0 ? `{maleTag|${count}}` : `{femaleTag|${count}}`;
-            },
-            rich: {
-              maleTag: {
-                color: "#eff6ff",
-                backgroundColor: "rgba(37, 99, 235, 0.82)",
-                borderColor: "rgba(147, 197, 253, 0.5)",
-                borderWidth: 1,
-                borderRadius: 8,
-                padding: [3, 6],
-                fontSize: 10,
-                fontWeight: 600,
-                textBorderColor: "rgba(15, 23, 42, 0.25)",
-                textBorderWidth: 1,
+        yAxis3D: {
+          type: "category",
+          data: genders,
+          axisLabel: { color: C_AXIS, fontSize: 11, margin: 10 },
+        },
+        zAxis3D: {
+          type: "value",
+          axisLabel: { show: false },
+          axisTick: { show: false },
+          splitLine: { show: false },
+          minInterval: 1,
+        },
+        series: [
+          {
+            type: "bar3D",
+            data: bar3dData,
+            shading: "color",
+            barSize: 18,
+            bevelSize: 0.25,
+            minHeight: 2,
+            label: {
+              show: true,
+              distance: 2,
+              formatter: (params: { value: [number, number, number] }) => {
+                const genderIdx = params.value[1];
+                const count = params.value[2].toLocaleString("es-AR");
+                return genderIdx === 0 ? `{maleTag|${count}}` : `{femaleTag|${count}}`;
               },
-              femaleTag: {
-                color: "#fff1f2",
-                backgroundColor: "rgba(219, 39, 119, 0.82)",
-                borderColor: "rgba(251, 182, 206, 0.55)",
-                borderWidth: 1,
-                borderRadius: 8,
-                padding: [3, 6],
-                fontSize: 10,
-                fontWeight: 600,
-                textBorderColor: "rgba(15, 23, 42, 0.25)",
-                textBorderWidth: 1,
+              rich: {
+                maleTag: {
+                  color: "#eff6ff",
+                  backgroundColor: "rgba(37, 99, 235, 0.82)",
+                  borderColor: "rgba(147, 197, 253, 0.5)",
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  padding: [3, 6],
+                  fontSize: 10,
+                  fontWeight: 600,
+                  textBorderColor: "rgba(15, 23, 42, 0.25)",
+                  textBorderWidth: 1,
+                },
+                femaleTag: {
+                  color: "#fff1f2",
+                  backgroundColor: "rgba(219, 39, 119, 0.82)",
+                  borderColor: "rgba(251, 182, 206, 0.55)",
+                  borderWidth: 1,
+                  borderRadius: 8,
+                  padding: [3, 6],
+                  fontSize: 10,
+                  fontWeight: 600,
+                  textBorderColor: "rgba(15, 23, 42, 0.25)",
+                  textBorderWidth: 1,
+                },
               },
             },
+            itemStyle: {
+              color: (params: { value: [number, number, number] }) => (params.value[1] === 0 ? C_MALE : C_FEMALE),
+              opacity: 0.95,
+              borderWidth: 0.6,
+              borderColor: "rgba(15, 23, 42, 0.45)",
+            },
+            emphasis: {
+              label: { show: false },
+              itemStyle: { opacity: 1 },
+            },
           },
-          itemStyle: {
-            color: (params: { value: [number, number, number] }) => (params.value[1] === 0 ? C_MALE : C_FEMALE),
-            opacity: 0.95,
-            borderWidth: 0.6,
-            borderColor: "rgba(15, 23, 42, 0.45)",
-          },
-          emphasis: {
-            label: { show: false },
-            itemStyle: { opacity: 1 },
-          },
-        },
-      ],
-    }, true);
+        ],
+      }, true);
 
-    const blockChartInteraction = (event: Event) => {
-      event.preventDefault();
-      event.stopPropagation();
+      const blockChartInteraction = (event: Event) => {
+        event.preventDefault();
+        event.stopPropagation();
+      };
+
+      chartDom.addEventListener("mousedown", blockChartInteraction, true);
+      chartDom.addEventListener("mouseup", blockChartInteraction, true);
+      chartDom.addEventListener("click", blockChartInteraction, true);
+      chartDom.addEventListener("dblclick", blockChartInteraction, true);
+      chartDom.addEventListener("contextmenu", blockChartInteraction, true);
+      chartDom.addEventListener("wheel", blockChartInteraction, true);
+      chartDom.addEventListener("touchstart", blockChartInteraction, true);
+      chartDom.addEventListener("touchmove", blockChartInteraction, true);
+
+      // Observe the container itself (not just the window): grid/layout changes, zoom
+      // and sidebar toggles change its width without a window resize event.
+      let resizeFrame = 0;
+      const handleResize = () => {
+        window.cancelAnimationFrame(resizeFrame);
+        resizeFrame = window.requestAnimationFrame(() => {
+          if (chartDom.clientWidth > 0 && chartDom.clientHeight > 0) chart.resize();
+        });
+      };
+      const resizeObserver = new ResizeObserver(handleResize);
+      resizeObserver.observe(chartDom);
+      window.addEventListener("resize", handleResize);
+
+      // webglcontextlost doesn't bubble, but capture-phase listeners on an ancestor still see it.
+      const handleContextLost = () => setRebuildKey((k) => k + 1);
+      chartDom.addEventListener("webglcontextlost", handleContextLost, true);
+
+      cleanup = () => {
+        chartDom.removeEventListener("mousedown", blockChartInteraction, true);
+        chartDom.removeEventListener("mouseup", blockChartInteraction, true);
+        chartDom.removeEventListener("click", blockChartInteraction, true);
+        chartDom.removeEventListener("dblclick", blockChartInteraction, true);
+        chartDom.removeEventListener("contextmenu", blockChartInteraction, true);
+        chartDom.removeEventListener("wheel", blockChartInteraction, true);
+        chartDom.removeEventListener("touchstart", blockChartInteraction, true);
+        chartDom.removeEventListener("touchmove", blockChartInteraction, true);
+        chartDom.removeEventListener("webglcontextlost", handleContextLost, true);
+        window.cancelAnimationFrame(resizeFrame);
+        resizeObserver.disconnect();
+        window.removeEventListener("resize", handleResize);
+        chart.dispose();
+        chartInstanceRef.current = null;
+      };
+
+      return true;
     };
 
-    const chartDom = chartRef.current;
-    chartDom.addEventListener("mousedown", blockChartInteraction, true);
-    chartDom.addEventListener("mouseup", blockChartInteraction, true);
-    chartDom.addEventListener("click", blockChartInteraction, true);
-    chartDom.addEventListener("dblclick", blockChartInteraction, true);
-    chartDom.addEventListener("contextmenu", blockChartInteraction, true);
-    chartDom.addEventListener("wheel", blockChartInteraction, true);
-    chartDom.addEventListener("touchstart", blockChartInteraction, true);
-    chartDom.addEventListener("touchmove", blockChartInteraction, true);
-
-    const handleResize = () => chart.resize();
-    window.addEventListener("resize", handleResize);
+    if (!initChart()) {
+      // Container not laid out yet: wait until it has a real size.
+      const observer = new ResizeObserver(() => {
+        if (initChart()) observer.disconnect();
+      });
+      observer.observe(chartDom);
+      cleanup = () => observer.disconnect();
+    }
 
     return () => {
-      chartDom.removeEventListener("mousedown", blockChartInteraction, true);
-      chartDom.removeEventListener("mouseup", blockChartInteraction, true);
-      chartDom.removeEventListener("click", blockChartInteraction, true);
-      chartDom.removeEventListener("dblclick", blockChartInteraction, true);
-      chartDom.removeEventListener("contextmenu", blockChartInteraction, true);
-      chartDom.removeEventListener("wheel", blockChartInteraction, true);
-      chartDom.removeEventListener("touchstart", blockChartInteraction, true);
-      chartDom.removeEventListener("touchmove", blockChartInteraction, true);
-      window.removeEventListener("resize", handleResize);
-      chart.dispose();
+      disposed = true;
+      cleanup();
     };
-  }, [data, isPaused]);
+  }, [data, isPaused, rebuildKey]);
 
   return (
     <ChartCard
