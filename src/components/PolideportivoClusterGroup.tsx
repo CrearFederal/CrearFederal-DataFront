@@ -16,7 +16,7 @@ export interface MapClusterPoint {
 }
 
 function createClusterIcon(color: string) {
-  return function (cluster: any) {
+  return function (cluster: L.MarkerCluster) {
     const count = cluster.getChildCount();
     const size = count > 30 ? 44 : count > 10 ? 38 : 32;
     return L.divIcon({
@@ -88,7 +88,7 @@ function PolideportivoClusterGroup({
   const clusterRef = useRef<LMarkerClusterGroup | null>(null);
 
   useEffect(() => {
-    const cluster = (L as any).markerClusterGroup({
+    const cluster = L.markerClusterGroup({
       chunkedLoading: true,
       maxClusterRadius: 50,
       spiderfyOnMaxZoom: true,

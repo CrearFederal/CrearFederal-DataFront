@@ -12,7 +12,9 @@ import {
 } from "recharts";
 import { motion } from "framer-motion";
 import { TrendingUp, TrendingDown, Minus, ChartColumnBig } from "lucide-react";
+import type { ActiveDotProps, DotItemDotProps, MouseHandlerDataParam } from "recharts";
 import type { EvaluacionesEvolucionMensualItem } from "../types/Evaluaciones";
+import type { ChartTooltipProps } from "../types/recharts";
 
 const USE_MOCK_DATA = true;
 
@@ -75,7 +77,7 @@ function ChartShell({
     );
 }
 
-function CustomTooltip({ active, payload }: any) {
+function CustomTooltip({ active, payload }: ChartTooltipProps<EvaluacionesEvolucionMensualItem>) {
     if (!active || !payload?.length) return null;
     const p = payload[0].payload as EvaluacionesEvolucionMensualItem;
     const Icon = p.actualVsAnterior === 0 ? Minus : p.actualVsAnterior > 0 ? TrendingUp : TrendingDown;
@@ -155,7 +157,7 @@ export default function MonthlyEvaluationsChart({
         return { fill: "#3b82f6", stroke: "#1d4ed8" };
     };
 
-    const shortMonth = (value: any) => {
+    const shortMonth = (value: unknown) => {
         const s = String(value ?? "");
         const part = s.slice(0, 3);
         return part.charAt(0).toUpperCase() + part.slice(1).toUpperCase();
@@ -209,7 +211,7 @@ export default function MonthlyEvaluationsChart({
                     <AreaChart
                         data={chartData}
                         margin={{ top: 24, right: 16, left: 0, bottom: 8 }}
-                        onMouseMove={(s: any) => {
+                        onMouseMove={(s: MouseHandlerDataParam) => {
                             const activeIndex = typeof s?.activeTooltipIndex === "number" ? s.activeTooltipIndex : null;
                             const activeX = typeof s?.activeCoordinate?.x === "number" ? s.activeCoordinate.x : null;
                             setHovered(activeIndex);
@@ -291,7 +293,7 @@ export default function MonthlyEvaluationsChart({
                             filter="url(#meGlow)"
                             isAnimationActive
                             animationDuration={2100}
-                            activeDot={(props: any) => {
+                            activeDot={(props: ActiveDotProps) => {
                                 const { cx, cy, index } = props;
                                 const colors = getHoverPointColors(index);
 
@@ -307,7 +309,7 @@ export default function MonthlyEvaluationsChart({
                                     />
                                 );
                             }}
-                            dot={(props: any) => {
+                            dot={(props: DotItemDotProps) => {
                                 const { cx, cy, index } = props;
                                 const isHover = hovered === index;
                                 return (

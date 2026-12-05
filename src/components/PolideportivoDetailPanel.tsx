@@ -3,7 +3,8 @@ import { X, MapPin, LandPlot, Loader2, Building2, Network, Dumbbell } from "luci
 import type { LucideIcon } from "lucide-react";
 import type { PolideportivoDetalleResponse } from "../types/Mapa";
 import { getPolideportivoDetalle } from "../data/polideportivosApi";
-import { INFRA_ITEMS, InfraCard } from "./ClubDetailPanel";
+import { InfraCard } from "./ClubDetailPanel";
+import { INFRA_ITEMS } from "../data/infraItems";
 
 const TYPE_CONFIG: Record<string, { color: string; Icon: LucideIcon }> = {
   "Polideportivo":    { color: "#f97316", Icon: LandPlot },

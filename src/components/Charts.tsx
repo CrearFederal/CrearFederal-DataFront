@@ -6,6 +6,20 @@ import type { MunicipiosTop10ContextoResponse } from "../types/Municipios";
 import type { ProvinciasTop10ContextoResponse } from "../types/Provincias";
 import type { TopClubRankingItem } from "../types/Clubes";
 import { escapeHtml } from "../lib/utils";
+import type {
+  DefaultLabelFormatterCallbackParams as LabelParams,
+  TooltipComponentFormatterCallbackParams as TooltipParams,
+  ECElementEvent,
+} from 'echarts';
+
+// Axis-trigger tooltips receive an array of items; item-trigger tooltips a single item.
+const toList = (params: TooltipParams) => (Array.isArray(params) ? params : [params]);
+const firstParam = (params: TooltipParams): LabelParams | undefined => toList(params)[0];
+// Bar labels: show the count only when it's positive.
+const formatPositiveCount = (value: unknown) => {
+  const n = Number(value);
+  return n > 0 ? n.toLocaleString("es-AR") : "";
+};
 
 const C_BLUE_MAIN = "hsl(215, 85%, 52%)";
 const C_FEMALE = "hsl(330, 65%, 58%)";
@@ -49,7 +63,7 @@ interface AthletesPerSportChartProps {
 
 export function AthletesPerSportChart({ data, autoRotate = true, height = 480 }: AthletesPerSportChartProps) {
   const chartRef = useRef<HTMLDivElement>(null);
-  const chartInstanceRef = useRef<any>(null);
+  const chartInstanceRef = useRef<echarts.ECharts | null>(null);
   const [isPaused, setIsPaused] = useState(!autoRotate);
   // Incrementing this forces a full rebuild of the WebGL chart (same effect as pause/play).
   const [rebuildKey, setRebuildKey] = useState(0);
@@ -100,11 +114,10 @@ export function AthletesPerSportChart({ data, autoRotate = true, height = 480 }:
           borderColor: "rgba(148, 163, 184, 0.35)",
           borderWidth: 1,
           textStyle: { fontSize: 12, color: "#0f172a" },
-          formatter: (params: any) => {
-            if (params.componentSubType !== "bar3D") return "";
-            const sportIdx = params.value[0];
-            const genderIdx = params.value[1];
-            const count = params.value[2];
+          formatter: (raw: TooltipParams) => {
+            const params = firstParam(raw);
+            if (params?.componentSubType !== "bar3D") return "";
+            const [sportIdx, genderIdx, count] = params.value as [number, number, number];
             const sport = sports[sportIdx] || "Deporte";
             const valueColor = genderIdx === 0 ? C_MALE : C_FEMALE;
             return `<span style="color:${valueColor};font-weight:700;">${escapeHtml(sport)}</span><br/><span style="color:#0f172a;font-weight:400;">Deportistas: </span><span style="color:${valueColor};font-weight:700;">${count.toLocaleString('es-AR')}</span>`;
@@ -328,12 +341,14 @@ export function GenderDistributionChart({ data, subtitle = "Porcentajes de depor
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any) => {
-          const color = params.data.itemStyle.color;
+        formatter: (raw: TooltipParams) => {
+          const params = firstParam(raw);
+          if (!params) return "";
+          const color = (params.data as { itemStyle: { color: string } }).itemStyle.color;
           return `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px;"></span>
             <span style="font-weight:400;color:#0f172a;font-size:12px;">${escapeHtml(params.name)}</span><br/>
             <span style="color:${C_AXIS};padding-left:14px;font-size:11px;">Cantidad: </span>
-            <span style="font-weight:900;color:${color};font-size:15px;">${params.value.toLocaleString("es-AR")}</span>`;
+            <span style="font-weight:900;color:${color};font-size:15px;">${Number(params.value).toLocaleString("es-AR")}</span>`;
         },
       },
       legend: {
@@ -354,7 +369,7 @@ export function GenderDistributionChart({ data, subtitle = "Porcentajes de depor
           label: {
             show: true,
             position: "inside",
-            formatter: (params: any) => `${Math.round(params.percent ?? 0)}%`,
+            formatter: (params: LabelParams) => `${Math.round(params.percent ?? 0)}%`,
             color: "#ffffff",
             fontSize: 14,
             fontWeight: 800,
@@ -474,11 +489,12 @@ export function AgeDistributionChart({ ages, siblingAges, fillHeight = false, sh
           borderColor: "rgba(148, 163, 184, 0.35)",
           borderWidth: 1,
           textStyle: { fontSize: 12, color: "#0f172a" },
-          formatter: (params: any[]) => {
-            const p = params[0];
+          formatter: (raw: TooltipParams) => {
+            const p = firstParam(raw);
+            if (!p) return "";
             return `<span style="font-weight:600;color:#0f172a;">${p.name} años</span><br/>
               <span style="color:${C_AXIS};">Deportistas: </span>
-              <span style="font-weight:700;color:${tooltipColor};">${p.value.toLocaleString("es-AR")}</span>`;
+              <span style="font-weight:700;color:${tooltipColor};">${Number(p.value).toLocaleString("es-AR")}</span>`;
           },
         },
         grid: { left: 40, right: 16, top: 28, bottom: 32 },
@@ -521,7 +537,7 @@ export function AgeDistributionChart({ ages, siblingAges, fillHeight = false, sh
               fontWeight: 600,
               color: "#ffffff",
               fontFamily: "inherit",
-              formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+              formatter: (params: LabelParams) => formatPositiveCount(params.value),
             },
             emphasis: { itemStyle: { opacity: 0.85 } },
           },
@@ -650,7 +666,7 @@ export function ProvinceRankingChart({ data, onBarClick }: ProvinceRankingChartP
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     chart.setOption({
@@ -670,8 +686,8 @@ export function ProvinceRankingChart({ data, onBarClick }: ProvinceRankingChartP
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const displayName = params[0].axisValue;
+        formatter: (raw: TooltipParams) => {
+          const displayName = (firstParam(raw) as { axisValue?: string } | undefined)?.axisValue ?? "";
           const item = top10.find((d) => getDisplayName(d.nombre) === displayName);
           if (!item) return "";
 
@@ -781,7 +797,7 @@ export function ProvinceRankingChart({ data, onBarClick }: ProvinceRankingChartP
       ],
     }, true);
 
-    chart.on("click", (params: any) => {
+    chart.on("click", (params: ECElementEvent) => {
       const name = params.componentType === "yAxis" ? params.value : params.name;
       const item = top10.find((d) => getDisplayName(d.nombre) === name);
       if (item) onBarClickRef.current?.(item.id);
@@ -846,7 +862,7 @@ export function ClubRankingChart({ data, height = 360, customHeight, onClubClick
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     chart.setOption({
@@ -858,8 +874,8 @@ export function ClubRankingChart({ data, height = 360, customHeight, onClubClick
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const name = params[0].name;
+        formatter: (raw: TooltipParams) => {
+          const name = firstParam(raw)?.name;
           const item = top10.find((d) => (d.nombre_corto || d.nombre) === name);
           if (!item) return "";
           return `<span style="font-weight:700;color:${C_MALE};font-size:13px;">${escapeHtml(item.nombre_corto || item.nombre)}</span><br/>
@@ -907,8 +923,8 @@ export function ClubRankingChart({ data, height = 360, customHeight, onClubClick
       ],
     },true);
 
-    const handleChartClick = (params: any) => {
-      const clubId = params?.data?.id_club ?? top10[params?.dataIndex ?? -1]?.id_club;
+    const handleChartClick = (params: ECElementEvent) => {
+      const clubId = (params?.data as { id_club?: number } | undefined)?.id_club ?? top10[params?.dataIndex ?? -1]?.id_club;
 
       if (typeof clubId === "number" && onClubClick) {
         onClubClick(clubId);
@@ -1038,8 +1054,8 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const dataIndex = params[0]?.dataIndex;
+        formatter: (raw: TooltipParams) => {
+          const dataIndex = firstParam(raw)?.dataIndex;
           const item = typeof dataIndex === "number" ? sorted[dataIndex] : undefined;
           if (!item) return "";
           const total = item.totalHombres + item.totalMujeres;
@@ -1104,7 +1120,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
             color: "#ffffff",
             fontFamily: "inherit",
             overflow: "truncate" as const,
-            formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+            formatter: (params: LabelParams) => formatPositiveCount(params.value),
           },
           emphasis: { itemStyle: { opacity: 0.85 } },
           cursor: "pointer",
@@ -1125,7 +1141,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
             color: "#ffffff",
             fontFamily: "inherit",
             overflow: "truncate" as const,
-            formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+            formatter: (params: LabelParams) => formatPositiveCount(params.value),
           },
           emphasis: { itemStyle: { opacity: 0.85 } },
           cursor: "pointer",
@@ -1135,7 +1151,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
       ],
     }, true);
 
-    chart.on("click", (params: any) => {
+    chart.on("click", (params: ECElementEvent) => {
       const item = sorted[params.dataIndex];
       if (item) onClickRef.current(item.id_deporte);
     });
@@ -1163,7 +1179,7 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     const chart = echarts.init(provinciasChartRef.current, "light");
@@ -1185,8 +1201,8 @@ export function DeporteCoverageChart({ deportes, singleDeporte = false, selected
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const dataIndex = params[0]?.dataIndex;
+        formatter: (raw: TooltipParams) => {
+          const dataIndex = firstParam(raw)?.dataIndex;
           const item = typeof dataIndex === "number" ? sorted[dataIndex] : undefined;
           if (!item) return "";
           const total = item.totalHombres + item.totalMujeres;
@@ -1377,7 +1393,7 @@ export function MunicipioRankingChart({ data }: MunicipioRankingChartProps) {
       color: "#ffffff",
       fontFamily: "inherit",
       overflow: "truncate" as const,
-      formatter: (params: any) => (params.value > 0 ? params.value.toLocaleString("es-AR") : ""),
+      formatter: (params: LabelParams) => formatPositiveCount(params.value),
     });
 
     chart.setOption({
@@ -1397,8 +1413,8 @@ export function MunicipioRankingChart({ data }: MunicipioRankingChartProps) {
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          const dataIndex = params[0]?.dataIndex;
+        formatter: (raw: TooltipParams) => {
+          const dataIndex = firstParam(raw)?.dataIndex;
           const item = typeof dataIndex === "number" ? top10[dataIndex] : undefined;
           if (!item) return "";
 
@@ -1573,8 +1589,9 @@ export function GenderBalanceByDeportChart({ data }: GenderBalanceByDeportChartP
         borderColor: "rgba(148, 163, 184, 0.35)",
         borderWidth: 1,
         textStyle: { fontSize: 12, color: "#0f172a" },
-        formatter: (params: any[]) => {
-          if (!params || params.length === 0) return "";
+        formatter: (raw: TooltipParams) => {
+          const params = toList(raw);
+          if (params.length === 0) return "";
           const name = params[0].name;
           const item = chartData.find((d) => d.sport === name);
           if (!item) return "";
@@ -1625,8 +1642,8 @@ export function GenderBalanceByDeportChart({ data }: GenderBalanceByDeportChartP
             fontWeight: 600,
             color: "#ffffff",
             fontFamily: "inherit",
-            formatter: (params: any) => {
-              const val = Math.abs(params.value);
+            formatter: (params: LabelParams) => {
+              const val = Math.abs(Number(params.value));
               return val > 5 ? `${val.toFixed(0)}%` : "";
             },
           },
@@ -1652,8 +1669,8 @@ export function GenderBalanceByDeportChart({ data }: GenderBalanceByDeportChartP
             fontWeight: 600,
             color: "#ffffff",
             fontFamily: "inherit",
-            formatter: (params: any) => {
-              const val = Math.abs(params.value);
+            formatter: (params: LabelParams) => {
+              const val = Math.abs(Number(params.value));
               return val > 5 ? `${val.toFixed(0)}%` : "";
             },
           },

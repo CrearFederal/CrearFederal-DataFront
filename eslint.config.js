@@ -6,7 +6,8 @@ import tseslint from 'typescript-eslint'
 import { defineConfig, globalIgnores } from 'eslint/config'
 
 export default defineConfig([
-  globalIgnores(['dist']),
+  // argentinaGeoData.ts is generated GeoJSON (raw coordinates), not hand-written code.
+  globalIgnores(['dist', 'src/data/argentinaGeoData.ts']),
   {
     files: ['**/*.{ts,tsx}'],
     extends: [
@@ -18,6 +19,14 @@ export default defineConfig([
     languageOptions: {
       ecmaVersion: 2020,
       globals: globals.browser,
+    },
+    rules: {
+      // Same convention as tsc's noUnusedParameters: a leading "_" marks an intentionally unused name.
+      '@typescript-eslint/no-unused-vars': ['error', {
+        argsIgnorePattern: '^_',
+        varsIgnorePattern: '^_',
+        caughtErrorsIgnorePattern: '^_',
+      }],
     },
   },
 ])

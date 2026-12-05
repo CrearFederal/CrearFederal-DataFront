@@ -1,7 +1,7 @@
 import * as echarts from "echarts";
 import { useEffect, useMemo, useRef } from "react";
 import type { DistribucionTest } from "../types/Evaluaciones";
-import { getAptitudesPorNivel, normalizeAptitudName } from "./RadarAptitudesChart";
+import { getAptitudesPorNivel, normalizeAptitudName } from "../data/aptitudes";
 import { escapeHtml } from "../lib/utils";
 
 // Mirrors AXIS_COLOR_PALETTE in RadarAptitudesChart so each aptitude keeps the same

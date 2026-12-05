@@ -22,10 +22,55 @@ import {
 } from "../data/mapaApi";
 import type { Polideportivo, Federacion } from "../types/Mapa";
 import { argentinaProvinces } from "../data/argentinaGeoJson";
+import type { ProvinceFeatureProperties } from "../data/argentinaGeoData";
+import type { Feature, Geometry } from "geojson";
 import { escapeHtml } from "../lib/utils";
 import MarkerClusterGroup from "./ClusterGroup";
 import PolideportivoClusterGroup from "./PolideportivoClusterGroup";
 import MapViewController from "./MapViewController";
+import SearchableSelect from "./SearchableSelect";
+import type { SearchableSelectOption } from "./SearchableSelect";
+
+// ------- Vuela a un punto buscado y lo marca con un anillo temporal
+interface FocusTarget {
+  lat: number;
+  lng: number;
+}
+
+const FOCUS_ZOOM = 17;
+const FOCUS_RING_MS = 5000;
+
+function MapFocus({ target }: { target: FocusTarget | null }) {
+  const map = useMap();
+
+  useEffect(() => {
+    if (!target) return;
+
+    const latLng: L.LatLngExpression = [target.lat, target.lng];
+    // The marker may still be inside a cluster; the ring shows exactly where it is.
+    const ring = L.circleMarker(latLng, {
+      radius: 24,
+      color: "hsl(215, 85%, 52%)",
+      weight: 3,
+      fillColor: "hsl(215, 85%, 52%)",
+      fillOpacity: 0.15,
+      interactive: false,
+    });
+    const showRing = () => ring.addTo(map);
+
+    map.once("moveend", showRing);
+    map.flyTo(latLng, Math.max(map.getZoom(), FOCUS_ZOOM), { duration: 1.2 });
+    const timer = window.setTimeout(() => ring.remove(), FOCUS_RING_MS);
+
+    return () => {
+      map.off("moveend", showRing);
+      window.clearTimeout(timer);
+      ring.remove();
+    };
+  }, [map, target]);
+
+  return null;
+}
 
 // ------- Reajusta el tamaño interno de Leaflet cuando el contenedor cambia de tamaño
 function MapAutoResize() {
@@ -172,6 +217,12 @@ function LayerSelector({
               <Layers2 className="h-3.5 w-3.5 text-blue-500 shrink-0" />
               Capas
             </span>
+          ) : selectedOptions.length > 1 ? (
+            // Con varias capas, los chips no entran en el header: mostrar solo la cantidad.
+            <span className="flex items-center gap-1.5 text-foreground">
+              <Layers2 className="h-3.5 w-3.5 text-blue-500 shrink-0" />
+              {selectedOptions.length} capas seleccionadas
+            </span>
           ) : (
             selectedOptions.map((opt) => (
               <span key={opt.value} className="flex items-center gap-0.5 text-foreground">
@@ -245,6 +296,8 @@ function LeafletMap({
   const [gimnasios, setGimnasios] = useState<Polideportivo[]>([]);
   const [federaciones, setFederaciones] = useState<Federacion[]>([]);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [searchValue, setSearchValue] = useState<string | null>(null);
+  const [focusTarget, setFocusTarget] = useState<FocusTarget | null>(null);
   const containerDivRef = useRef<HTMLDivElement>(null);
   const initialZoom = typeof window !== "undefined" && window.innerWidth < 768 ? 4 : 6;
 
@@ -526,9 +579,61 @@ function LeafletMap({
 
   const provinceClickable = canClickProvince(roleConfig);
 
+  // -------- Buscador: lo que está visible en el mapa dentro de la provincia seleccionada
+  const showSearch = !isClubRole && navigation.level !== "country" && !!navigation.provinciaId;
+
+  const searchIndex = useMemo(() => {
+    const index = new Map<string, SearchableSelectOption & FocusTarget>();
+    if (!showSearch) return index;
+
+    const inProvince = (p: { id_provincia: number }) => p.id_provincia === navigation.provinciaId;
+    const add = (
+      layer: string,
+      tipo: string,
+      items: Array<{ id: number; nombre: string; direccion?: string; lat: number; lng: number }>
+    ) => {
+      if (!selectedLayers.includes(layer)) return;
+      items.forEach((item) => {
+        const lat = Number(item.lat);
+        const lng = Number(item.lng);
+        if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) return;
+        const value = `${layer}-${item.id}`;
+        index.set(value, {
+          value,
+          label: item.nombre,
+          description: item.direccion ? `${tipo} · ${item.direccion}` : tipo,
+          lat,
+          lng,
+        });
+      });
+    };
+
+    // Clubs come already scoped to the province/municipality from the API.
+    add("clubes", "Club", clubs.map((c) => ({ ...c, id: c.id_club })));
+    add("polideportivos", "Polideportivo", polideportivosFiltrados);
+    add("convenios", "Convenio de uso", convenios.filter(inProvince));
+    add("gimnasios", "Gimnasio urbano", gimnasios.filter(inProvince));
+    add("federaciones", "Federación", federaciones.filter(inProvince));
+    return index;
+  }, [showSearch, navigation.provinciaId, selectedLayers, clubs, polideportivosFiltrados, convenios, gimnasios, federaciones]);
+
+  const searchOptions = useMemo(
+    () => Array.from(searchIndex.values()).sort((a, b) => a.label.localeCompare(b.label, "es")),
+    [searchIndex]
+  );
+
+  const handleSearchChange = useCallback(
+    (value: string | null) => {
+      setSearchValue(value);
+      const item = value ? searchIndex.get(value) : undefined;
+      if (item) setFocusTarget({ lat: item.lat, lng: item.lng });
+    },
+    [searchIndex]
+  );
+
   // -------- Styles
   const getProvinceStyle = useCallback(
-    (feature: any) => {
+    (feature?: Feature<Geometry, ProvinceFeatureProperties>) => {
       if (!feature?.properties) return {};
 
       const provId = feature.properties.id_provincia;
@@ -560,7 +665,7 @@ function LeafletMap({
 
   // -------- Eventos para cada provincia tooltip + hover + click
   const handleProvince = useCallback(
-    (feature: any, layer: L.Layer) => {
+    (feature: Feature<Geometry, ProvinceFeatureProperties>, layer: L.Layer) => {
       const props = feature.properties;
       if (!props) return;
 
@@ -636,6 +741,21 @@ function LeafletMap({
         </h3>
 
         <div className="flex items-center gap-2">
+          {showSearch && (
+            <div className="w-44 sm:w-56">
+              <SearchableSelect
+                compact
+                label="Buscar en el mapa"
+                options={searchOptions}
+                value={searchValue}
+                onChange={handleSearchChange}
+                placeholder="Buscar en el mapa…"
+                searchPlaceholder="Escribí un nombre…"
+                emptyMessage="No hay resultados en las capas visibles."
+                maxVisibleOptions={100}
+              />
+            </div>
+          )}
           {canShowClubs && (
             <LayerSelector
               selected={selectedLayers}
@@ -691,7 +811,7 @@ function LeafletMap({
             return (
               <GeoJSON
                 key={`selected-${navigation.provinciaId}`}
-                data={selectedProvince as any}
+                data={selectedProvince}
                 style={{
                   fillColor: "hsl(215, 70%, 50%)",
                   fillOpacity: 0.08,
@@ -759,6 +879,7 @@ function LeafletMap({
           onNavigateCountry={onNavigateCountry}
         />
         <MapAutoResize />
+        <MapFocus target={focusTarget} />
       </MapContainer>
     </div>
   );

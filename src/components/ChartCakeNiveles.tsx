@@ -2,7 +2,9 @@ import { useId, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { TicketCheck, CircleFadingArrowUp} from "lucide-react";
 import { Cell, Label, Pie, PieChart, ResponsiveContainer, Tooltip } from "recharts";
+import type { LabelProps } from "recharts";
 import type { EvaluacionesPorNivelItem } from "../types/Evaluaciones";
+import type { ChartTooltipProps } from "../types/recharts";
 
 type ChartItem = EvaluacionesPorNivelItem & { fill: string };
 
@@ -42,7 +44,7 @@ function ChartShell({
     );
 }
 
-function CustomTooltip({ active, payload, total }: any) {
+function CustomTooltip({ active, payload, total }: ChartTooltipProps<ChartItem> & { total?: number }) {
     if (!active || !payload?.length) return null;
 
     const item = payload[0].payload as ChartItem;
@@ -216,7 +218,7 @@ export default function ChartCakeNiveles({
                                 );
                             })}
                             <Label
-                                content={(props: any) => {
+                                content={(props: LabelProps) => {
                                     const viewBox = props?.viewBox as { cx?: number; cy?: number } | undefined;
                                     if (!viewBox?.cx || !viewBox?.cy) return null;
 

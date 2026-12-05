@@ -13,6 +13,8 @@ import {
 } from "recharts";
 import { TrendingDown, TrendingUp, MapPinHouse } from "lucide-react";
 import type { EvaluacionesProvinciaTop10Item } from "../types/Evaluaciones";
+import type { XAxisTickContentProps } from "recharts";
+import type { ChartTooltipProps } from "../types/recharts";
 
 const formatNumber = (value: number): string => value.toLocaleString("es-AR");
 
@@ -61,7 +63,7 @@ function ChartShell({
     );
 }
 
-function CustomTooltip({ active, payload, label }: any) {
+function CustomTooltip({ active, payload, label }: ChartTooltipProps<EvaluacionesProvinciaTop10Item>) {
     if (!active || !payload?.length) return null;
     const item = payload?.[0]?.payload as EvaluacionesProvinciaTop10Item | undefined;
     const curr = item?.personasTotales ?? 0;
@@ -139,7 +141,7 @@ export default function ProvinceComparisonChart({
     const previousGlowId = `mc-previous-glow-${chartId}`;
     const hoverGlowId = `mc-hover-glow-${chartId}`;
 
-    const renderXAxisTick = ({ x, y, payload }: any) => (
+    const renderXAxisTick = ({ x, y, payload }: XAxisTickContentProps) => (
         <g transform={`translate(${x},${y})`}>
             <text
                 dy={12}

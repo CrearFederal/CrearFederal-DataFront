@@ -13,6 +13,8 @@ import {
 } from "recharts";
 import { TrendingDown, TrendingUp, MapPinHouse, ArrowLeft } from "lucide-react";
 import type { EvaluacionesMunicipioTop10Item } from "../types/Evaluaciones";
+import type { XAxisTickContentProps } from "recharts";
+import type { ChartTooltipProps } from "../types/recharts";
 
 const formatNumber = (value: number): string => value.toLocaleString("es-AR");
 
@@ -59,7 +61,7 @@ function ChartShell({
     );
 }
 
-function CustomTooltip({ active, payload, label }: any) {
+function CustomTooltip({ active, payload, label }: ChartTooltipProps<EvaluacionesMunicipioTop10Item>) {
     if (!active || !payload?.length) return null;
     const item = payload?.[0]?.payload as EvaluacionesMunicipioTop10Item | undefined;
     const curr = item?.personasTotales ?? 0;
@@ -141,7 +143,7 @@ export default function MunicipiosEvaluacionesChart({
         : "Evaluaciones por municipio";
     const subtitle = "Municipios por evaluaciones realizadas y su comparación con el año anterior";
 
-    const renderXAxisTick = ({ x, y, payload }: any) => (
+    const renderXAxisTick = ({ x, y, payload }: XAxisTickContentProps) => (
         <g transform={`translate(${x},${y})`}>
             <text
                 dy={12}
