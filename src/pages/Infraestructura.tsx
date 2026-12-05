@@ -26,6 +26,7 @@ interface ActiveSearch {
     polideportivos: boolean;
 }
 
+// Interface MapMarker
 const mapScopeToRoleConfig = (scope: AuthScope): UserRoleConfig => {
     switch (scope.role) {
             case "coa":
