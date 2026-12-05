@@ -2,6 +2,7 @@ import * as echarts from "echarts";
 import { useEffect, useRef } from "react";
 import type { TestBiotipoItem, MedianaBiotipoItem } from "../types/Evaluaciones";
 import { escapeHtml } from "../lib/utils";
+import { BIOTIPO_AXES } from "../data/biotipo";
 
 const C_BLUE_MAIN = "hsl(215, 85%, 52%)";
 const C_AXIS = "hsl(215, 20%, 55%)";
@@ -20,15 +21,6 @@ const AXIS_COLOR_PALETTE = [
 
 const RADAR_CENTER: [string, string] = ["50%", "45%"];
 const RADAR_RADIUS_RATIO = 0.62;
-
-export const BIOTIPO_AXES = [
-	"Peso",
-	"Longitud de pie",
-	"Talla",
-	"Longitud de mano",
-	"Envergadura",
-	"Talla Sentado",
-];
 
 interface RadarBiotipoChartProps {
 	tests: TestBiotipoItem[];

@@ -108,7 +108,7 @@ function MapViewController({
       );
 
       if (feature) {
-        const layer = L.geoJSON(feature as any);
+        const layer = L.geoJSON(feature);
         map.flyToBounds(layer.getBounds().pad(0.1), {
           duration: 1.2,
         });
@@ -146,7 +146,7 @@ function MapViewController({
       );
 
       if (feature) {
-        const layer = L.geoJSON(feature as any);
+        const layer = L.geoJSON(feature);
         map.flyToBounds(layer.getBounds().pad(0.1), {
           duration: 1.2,
         });

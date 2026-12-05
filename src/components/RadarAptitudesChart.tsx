@@ -2,6 +2,7 @@ import * as echarts from "echarts";
 import { useEffect, useRef } from "react";
 import type { PuntajeAptitud, MedianaAptitud } from "../types/Evaluaciones";
 import { escapeHtml } from "../lib/utils";
+import { getAptitudesPorNivel, normalizeAptitudName } from "../data/aptitudes";
 
 const C_BLUE_MAIN = "hsl(215, 85%, 52%)";
 const C_AXIS = "hsl(215, 20%, 55%)";
@@ -20,23 +21,6 @@ const AXIS_COLOR_PALETTE = [
 
 const RADAR_CENTER: [string, string] = ["50%", "45%"];
 const RADAR_RADIUS_RATIO = 0.68;
-
-const APTITUDES_POR_NIVEL: Record<string, string[]> = {
-	Escolar:    ["Fuerza / Resistencia", "Fuerza Explosiva", "Velocidad"],
-	Base:       ["Agilidad", "Flexibilidad", "Fuerza / Resistencia", "Fuerza Explosiva", "Resistencia", "Velocidad"],
-	Intermedio: ["Agilidad", "Flexibilidad", "Fuerza / Resistencia", "Fuerza Explosiva", "Resistencia", "Velocidad"],
-	Avanzado:   ["Agilidad", "Flexibilidad", "Fuerza / Resistencia", "Fuerza Explosiva", "Resistencia", "Velocidad"],
-};
-
-export const getAptitudesPorNivel = (nivel: string): string[] =>
-	APTITUDES_POR_NIVEL[nivel] ?? APTITUDES_POR_NIVEL.Base;
-
-const APTITUD_DISPLAY_MAP: Record<string, string> = {
-	"Calidad del Patrones de Movimiento": "Calidad de Movimiento",
-};
-
-export const normalizeAptitudName = (nombre: string): string =>
-	APTITUD_DISPLAY_MAP[nombre] ?? nombre;
 
 interface RadarAptitudesChartProps {
 	selected: PuntajeAptitud[];

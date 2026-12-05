@@ -46,7 +46,7 @@ function interpolateHeatColor(ratio: number) {
   return `hsl(${Math.round(h)}, ${Math.round(s)}%, ${Math.round(l)}%)`;
 }
 
-export function getProvinceHeatColor(value: number, maxValue: number) {
+function getProvinceHeatColor(value: number, maxValue: number) {
   if (value <= 0 || maxValue <= 0) {
     return NO_DATA_COLOR;
   }
